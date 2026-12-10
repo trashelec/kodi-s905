@@ -26,7 +26,7 @@ if [ "${MODO:-deb}" = check ]; then
   debian/rules override_dh_auto_configure > /tmp/conf.log 2>&1 || { grep -n -A12 "CMake Error" /tmp/conf.log | head -n 80; exit 1; }
   B=$(ls -d obj-*)
   rc=0
-  for o in VideoLayerBridgeDRMPRIME DRMUtils DVDSubtitlesLibass OverlayRenderer RenderManager DRMAtomic; do
+  for o in VideoLayerBridgeDRMPRIME DRMUtils DVDSubtitlesLibass OverlayRenderer RenderManager DRMAtomic DVDVideoCodecDRMPRIME; do
     mk=$(cd $B && grep -rl --include=build.make "/$o.cpp.o:" . | head -1)
     t=$(cd $B && grep -o "^[^ ]*/$o.cpp.o:" "$mk" | head -1 | tr -d :)
     echo "=== $o ($mk $t)"

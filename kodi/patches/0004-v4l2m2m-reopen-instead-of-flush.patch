@@ -1,0 +1,57 @@
+diff -ru a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp	2026-12-09 22:55:50.266952479 -0300
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.cpp	2026-12-09 22:55:58.106952476 -0300
+@@ -21,6 +21,8 @@
+ #include "utils/StringUtils.h"
+ #include "utils/log.h"
+ 
++#include <cstring>
++
+ #if defined(HAVE_GBM)
+ #include "windowing/gbm/WinSystemGbm.h"
+ #endif
+@@ -297,6 +299,7 @@
+     return false;
+ 
+   m_hints = hints;
++  m_options = options;
+ 
+   const AVCodecHWConfig* pConfig = FindHWConfig(pCodec);
+   if (pConfig && (pConfig->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
+@@ -453,6 +456,25 @@
+   if (!m_pCodecContext)
+     return;
+ 
++  // tvbox: on Amlogic's vendor V4L2 decoder (aml-vcodec-dec), FFmpeg's v4l2m2m
++  // drain + flush (DEC_CMD_STOP, OUTPUT STREAMOFF/STREAMON, DEC_CMD_START) leaves
++  // the decoder stalled: after a seek no frame ever comes back. A new decoder
++  // instance always works, so reopen instead of flushing. Frames still on screen
++  // keep a reference to the old V4L2 context, which closes once they are gone.
++  if (m_pCodecContext->codec && strstr(m_pCodecContext->codec->name, "_v4l2m2m"))
++  {
++    CLog::Log(LOGDEBUG, "CDVDVideoCodecDRMPRIME::{} - reopening {} instead of flushing",
++              __FUNCTION__, m_pCodecContext->codec->name);
++    av_frame_unref(m_pFrame);
++    avcodec_free_context(&m_pCodecContext);
++    CDVDStreamInfo hints = m_hints;
++    CDVDCodecOptions options = m_options;
++    if (!Open(hints, options))
++      CLog::Log(LOGERROR, "CDVDVideoCodecDRMPRIME::{} - reopening the decoder failed",
++                __FUNCTION__);
++    return;
++  }
++
+   Drain();
+ 
+   do
+diff -ru a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h	2026-12-09 22:55:50.246952479 -0300
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecDRMPRIME.h	2026-12-09 22:55:50.316952479 -0300
+@@ -41,6 +41,7 @@
+   std::string m_name;
+   int m_codecControlFlags = 0;
+   CDVDStreamInfo m_hints;
++  CDVDCodecOptions m_options; // tvbox: kept to reopen v4l2m2m decoders on Reset()
+   double m_DAR = 1.0;
+   AVCodecContext* m_pCodecContext = nullptr;
+   AVFrame* m_pFrame = nullptr;

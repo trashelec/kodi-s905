@@ -14,6 +14,10 @@ the vendor libmali.
 - `0003-subtitle-redraw-only-on-change`: with video on its own plane, redraw
   the GUI layer only when the subtitle changes (upstream redrew it on every
   frame while a subtitle was on screen).
+- `0004-v4l2m2m-reopen-instead-of-flush` (S905 only): on a seek, reopen
+  `*_v4l2m2m` decoders instead of draining and flushing them. With Amlogic's
+  vendor V4L2 decoder (`aml-vcodec-dec`) the flush left the decoder stalled:
+  the picture froze after any seek (also reproduced with `ffmpeg -stream_loop`).
 
 The same patches are used for RK322x (`kodi-rk322x`). Video decoding
 (`libavcodec` with v4l2m2m DRM PRIME) comes from the `tvbox-gxl-kodi` package.
