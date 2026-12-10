@@ -1,0 +1,36 @@
+diff -ru a/xbmc/windowing/gbm/drm/DRMUtils.cpp b/xbmc/windowing/gbm/drm/DRMUtils.cpp
+--- a/xbmc/windowing/gbm/drm/DRMUtils.cpp	2026-12-09 20:15:31.038376734 -0300
++++ b/xbmc/windowing/gbm/drm/DRMUtils.cpp	2026-12-09 20:15:56.160225787 -0300
+@@ -648,8 +648,13 @@
+ 
+   int limit = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+       SETTING_VIDEOSCREEN_LIMITGUISIZE);
+-  if (limit > 0 && res.iScreenWidth > 1920 && res.iScreenHeight > 1080)
++  // tvbox: the limit applies to any mode larger than it (upstream: only above
++  // 1080p). A slow GPU (Mali-400) then draws a 720p GUI that the display
++  // plane scales, while video keeps its own plane at the full mode.
++  if (limit > 0)
+   {
++    const int fullWidth = res.iScreenWidth;
++    const int fullHeight = res.iScreenHeight;
+     switch (limit)
+     {
+       case 1: // 720p
+@@ -665,10 +670,15 @@
+         res.iHeight = 1080;
+         break;
+       case 4: // Unlimited / 1080p (>30hz)
+-        res.iWidth = mode->vrefresh > 30 ? 1920 : res.iScreenWidth;
+-        res.iHeight = mode->vrefresh > 30 ? 1080 : res.iScreenHeight;
++        res.iWidth = mode->vrefresh > 30 ? 1920 : fullWidth;
++        res.iHeight = mode->vrefresh > 30 ? 1080 : fullHeight;
+         break;
+     }
++    if (res.iWidth > fullWidth || res.iHeight > fullHeight)
++    {
++      res.iWidth = fullWidth;
++      res.iHeight = fullHeight;
++    }
+   }
+ 
+   if (mode->clock % 5 != 0)

@@ -1,0 +1,119 @@
+diff -ru a/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.cpp b/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.cpp
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.cpp	2026-12-09 20:15:31.018376734 -0300
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.cpp	2026-12-09 20:16:06.872851614 -0300
+@@ -14,6 +14,7 @@
+ #include "windowing/WinSystem.h"
+ #include "windowing/gbm/drm/DRMAtomic.h"
+ 
++#include <algorithm>
+ #include <utility>
+ 
+ using namespace KODI::WINDOWING::GBM;
+@@ -28,6 +29,58 @@
+ {
+   Release(m_prev_buffer);
+   Release(m_buffer);
++
++  for (uint32_t handle : m_keptHandles)
++    CloseHandle(handle);
++  m_keptHandles.clear();
++}
++
++namespace
++{
++constexpr size_t MAX_KEPT_HANDLES = 40;
++}
++
++bool CVideoLayerBridgeDRMPRIME::IsKept(uint32_t handle) const
++{
++  return std::find(m_keptHandles.begin(), m_keptHandles.end(), handle) != m_keptHandles.end();
++}
++
++void CVideoLayerBridgeDRMPRIME::CloseHandle(uint32_t handle)
++{
++  struct drm_gem_close gem_close = {};
++  gem_close.handle = handle;
++  drmIoctl(m_DRM->GetFileDescriptor(), DRM_IOCTL_GEM_CLOSE, &gem_close);
++}
++
++void CVideoLayerBridgeDRMPRIME::Keep(CVideoBufferDRMPRIME* importing, uint32_t handle)
++{
++  if (IsKept(handle))
++    return;
++
++  if (m_keptHandles.size() >= MAX_KEPT_HANDLES)
++  {
++    // the decoder's pool changed: drop the old handles, except the ones of the
++    // buffers still on screen (their Unmap() would close them otherwise)
++    auto inUse = [this, importing](uint32_t h)
++    {
++      for (CVideoBufferDRMPRIME* b : {importing, m_buffer, m_prev_buffer})
++        if (b && std::find(std::begin(b->m_handles), std::end(b->m_handles), h) !=
++                     std::end(b->m_handles))
++          return true;
++      return false;
++    };
++    std::vector<uint32_t> keep;
++    for (uint32_t h : m_keptHandles)
++    {
++      if (inUse(h))
++        keep.push_back(h);
++      else
++        CloseHandle(h);
++    }
++    m_keptHandles.swap(keep);
++  }
++
++  m_keptHandles.push_back(handle);
+ }
+ 
+ void CVideoLayerBridgeDRMPRIME::Disable()
+@@ -97,6 +150,7 @@
+                 __FUNCTION__, descriptor->objects[object].fd, buffer->m_handles[object], ret);
+       return false;
+     }
++    Keep(buffer, buffer->m_handles[object]);
+   }
+ 
+   AVDRMLayerDescriptor* layer = &descriptor->layers[0];
+@@ -144,9 +198,8 @@
+   {
+     if (buffer->m_handles[i])
+     {
+-      struct drm_gem_close gem_close;
+-      gem_close.handle = buffer->m_handles[i];
+-      drmIoctl(m_DRM->GetFileDescriptor(), DRM_IOCTL_GEM_CLOSE, &gem_close);
++      if (!IsKept(buffer->m_handles[i]))
++        CloseHandle(buffer->m_handles[i]);
+       buffer->m_handles[i] = 0;
+     }
+   }
+diff -ru a/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h b/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h	2026-12-09 20:15:30.978376734 -0300
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/HwDecRender/VideoLayerBridgeDRMPRIME.h	2026-12-09 20:16:06.872851614 -0300
+@@ -11,7 +11,9 @@
+ #include "cores/VideoPlayer/Interface/StreamInfo.h"
+ #include "windowing/gbm/VideoLayerBridge.h"
+ 
++#include <cstdint>
+ #include <memory>
++#include <vector>
+ 
+ #include <drm_mode.h>
+ 
+@@ -47,7 +49,15 @@
+   void Release(CVideoBufferDRMPRIME* buffer);
+   bool Map(CVideoBufferDRMPRIME* buffer);
+   void Unmap(CVideoBufferDRMPRIME* buffer);
++  bool IsKept(uint32_t handle) const;
++  void Keep(CVideoBufferDRMPRIME* importing, uint32_t handle);
++  void CloseHandle(uint32_t handle);
+ 
+   CVideoBufferDRMPRIME* m_buffer = nullptr;
+   CVideoBufferDRMPRIME* m_prev_buffer = nullptr;
++
++  // GEM handles of imported PRIME buffers, kept open across frames: decoders
++  // recycle a fixed pool, and re-importing each frame redoes the IOMMU mapping
++  // and cache maintenance of the whole frame (RK322x: ~20% of Kodi's CPU)
++  std::vector<uint32_t> m_keptHandles;
+ };

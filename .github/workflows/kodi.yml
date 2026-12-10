@@ -1,0 +1,34 @@
+name: kodi-bin (Debian Kodi 21.2 + kodi/patches, arm64 native)
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "deb (full package) or check (compile only the patched files)"
+        default: deb
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-kodi-s905-arm64-${{ github.run_id }}
+          restore-keys: |
+            ccache-kodi-s905-arm64-
+      - name: Build in the arm64 container
+        run: |
+          docker run --rm --platform linux/arm64 -e MODO=${{ inputs.modo }} -v $PWD:/w debian:trixie sh /w/kodi/build.sh
+          sudo chown -R $(id -u) .ccache out || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kodi-bin-s905-arm64
+          path: out/*.deb
+          if-no-files-found: ignore
